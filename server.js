@@ -25,6 +25,7 @@ const { errorHandler, notFound } = require('./middleware/errorHandler');
 
 // Import routes
 const routes = require('./routes');
+const healthRoutes = require('./routes/health');
 
 // Connect to MongoDB
 connectDB().then(async () => {
@@ -150,25 +151,11 @@ app.use('/uploads', (req, res, next) => {
   next();
 }, express.static(path.join(__dirname, 'uploads')));
 
-// Health check route (before routes setup)
-app.get('/api/health', (req, res) => {
-  logger.info('Health check requested');
-  res.status(200).json({
-    status: 'OK',
-    message: 'Server is running',
-    timestamp: new Date().toISOString()
-  });
-});
-
-app.get('/api/v1/health', (req, res) => {
-  logger.info('Health check requested (v1)');
-  res.status(200).json({
-    status: 'OK',
-    message: 'Server is running',
-    version: 'v1',
-    timestamp: new Date().toISOString()
-  });
-});
+// Health check routes (before main API routes)
+// Standard health endpoints without authentication
+app.use('/health', healthRoutes);
+app.use('/api/health', healthRoutes);
+app.use('/api/v1/health', healthRoutes);
 
 // Setup all routes
 routes(app);
