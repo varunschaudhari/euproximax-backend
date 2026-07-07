@@ -420,6 +420,26 @@ const updateStatus = async (req, res, next) => {
     const result = await applyTransition(caseDoc, newStatus, { userId: req.user._id, note: finalNote });
     if (!result.ok) return next(new AppError(result.error, 400));
 
+    // Auto-generate renewal schedule when patent is granted
+    if (newStatus === 'GRANTED') {
+      try {
+        const { autoGenerateRenewals } = require('./renewal.controller');
+        await autoGenerateRenewals(caseDoc, req.user._id);
+      } catch (renewalErr) {
+        // Non-fatal: log but don't fail the status update
+        logger.warn('Failed to auto-generate renewals on GRANTED:', renewalErr.message);
+      }
+    }
+
+    // Auto-create billing milestones on key transitions
+    try {
+      const { autoCreateMilestones } = require('../utils/billingAutomation');
+      await autoCreateMilestones(caseDoc, newStatus, req.user._id);
+    } catch (billingErr) {
+      // Non-fatal: milestone can be created manually
+      logger.warn('Failed to auto-create billing milestones:', billingErr.message);
+    }
+
     await caseDoc.populate(POPULATE);
     logger.info(`Case ${caseDoc.caseNumber} -> ${newStatus} by ${req.user?.name || 'unknown'}`);
 

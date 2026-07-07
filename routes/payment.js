@@ -31,9 +31,11 @@ router.post('/webhook', paymentController.razorpayWebhook);
 router.get('/', requirePermission('PAYMENT', 'READ'), paymentController.listPayments);
 
 router.get('/overdue', requirePermission('PAYMENT', 'READ'), paymentController.listOverdue);
+router.get('/summary', requirePermission('PAYMENT', 'READ'), paymentController.getBillingSummary);
 router.get('/case/:caseId', requirePermission('PAYMENT', 'READ'), param('caseId').isMongoId(), handleValidationErrors, paymentController.listByCase);
 router.post('/', requirePermission('PAYMENT', 'CREATE'), createValidation, handleValidationErrors, paymentController.createPayment);
 router.post('/plan', requirePermission('PAYMENT', 'CREATE'), paymentController.createPlan);
+router.get('/:id/preview', requirePermission('PAYMENT', 'READ'), idParam, handleValidationErrors, paymentController.previewInvoice);
 router.patch('/:id/send', requirePermission('PAYMENT', 'UPDATE'), idParam, handleValidationErrors, paymentController.sendInvoice);
 router.post('/:id/razorpay', requirePermission('PAYMENT', 'UPDATE'), idParam, handleValidationErrors, paymentController.createRazorpayOrder);
 router.patch('/:id/confirm', requirePermission('PAYMENT', 'UPDATE'), idParam, handleValidationErrors, paymentController.confirmPayment);

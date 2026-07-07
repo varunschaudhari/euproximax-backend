@@ -1,5 +1,6 @@
 const Payment = require('../models/Payment');
 const Case = require('../models/Case');
+const Settings = require('../models/Settings');
 const { AppError } = require('../middleware/errorHandler');
 const logger = require('../utils/logger');
 const Client = require('../models/Client');
@@ -36,8 +37,6 @@ const autoAdvanceOnPayment = async (payment, userId) => {
   }
 };
 
-const INVOICE_PREFIX = process.env.INVOICE_PREFIX || 'INV';
-
 /** Compute GST + total from a base amount and gst percent. */
 const computeTotals = (amount, gstPercent) => {
   const pct = gstPercent ?? 18;
@@ -48,18 +47,18 @@ const computeTotals = (amount, gstPercent) => {
 
 /** Generate the next invoice number for the year, e.g. INV-2026-0001. */
 const generateInvoiceNumber = async () => {
+  const settings = await Settings.findOne().select('invoicePrefix').lean();
+  const prefix = (settings?.invoicePrefix || process.env.INVOICE_PREFIX || 'INV').toUpperCase();
   const year = new Date().getFullYear();
-  const prefix = `${INVOICE_PREFIX}-${year}-`;
-  const last = await Payment.findOne({ invoiceNumber: new RegExp(`^${prefix}`) })
-    .sort({ invoiceNumber: -1 })
-    .select('invoiceNumber')
-    .lean();
+  const yearPrefix = `${prefix}-${year}-`;
+  const last = await Payment.findOne({ invoiceNumber: new RegExp(`^${yearPrefix}`) })
+    .sort({ invoiceNumber: -1 }).select('invoiceNumber').lean();
   let seq = 1;
   if (last?.invoiceNumber) {
-    const n = parseInt(last.invoiceNumber.slice(prefix.length), 10);
+    const n = parseInt(last.invoiceNumber.slice(yearPrefix.length), 10);
     if (!Number.isNaN(n)) seq = n + 1;
   }
-  return `${prefix}${String(seq).padStart(4, '0')}`;
+  return `${yearPrefix}${String(seq).padStart(4, '0')}`;
 };
 
 /**
@@ -163,6 +162,9 @@ const sendInvoice = async (req, res, next) => {
     const payment = await Payment.findById(req.params.id);
     if (!payment) return next(new AppError('Payment not found', 404));
     if (payment.status === 'paid') return next(new AppError('Payment already paid', 400));
+    if (payment.status === 'invoice_sent' && payment.invoiceNumber) {
+      return next(new AppError('Invoice already sent. Resend the existing invoice or create a new milestone.', 409));
+    }
 
     if (!payment.invoiceNumber) {
       payment.invoiceNumber = await generateInvoiceNumber();
@@ -362,6 +364,80 @@ const createPlan = async (req, res, next) => {
   }
 };
 
+/**
+ * GET /api/v1/payments/summary
+ * Billing summary: revenue collected, outstanding, overdue counts and totals.
+ */
+const getBillingSummary = async (req, res, next) => {
+  try {
+    const [stats] = await Payment.aggregate([
+      {
+        $group: {
+          _id: '$status',
+          count:       { $sum: 1 },
+          totalAmount: { $sum: '$amount' },
+          totalGst:    { $sum: '$gstAmount' },
+          totalFinal:  { $sum: '$totalAmount' }
+        }
+      }
+    ]);
+
+    const raw = await Payment.aggregate([
+      {
+        $group: {
+          _id: '$status',
+          count:      { $sum: 1 },
+          totalFinal: { $sum: '$totalAmount' }
+        }
+      }
+    ]);
+
+    const byStatus = Object.fromEntries(raw.map(r => [r._id, { count: r.count, total: r.totalFinal }]));
+
+    const collected  = byStatus.paid       || { count: 0, total: 0 };
+    const pending    = byStatus.pending    || { count: 0, total: 0 };
+    const invoiced   = byStatus.invoice_sent || { count: 0, total: 0 };
+    const overdue    = byStatus.overdue    || { count: 0, total: 0 };
+
+    res.json({
+      success: true,
+      data: {
+        collected,
+        pending,
+        invoiced,
+        overdue,
+        outstanding: {
+          count: pending.count + invoiced.count + overdue.count,
+          total: pending.total + invoiced.total + overdue.total
+        }
+      }
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * GET /api/v1/payments/:id/preview
+ * Returns a self-contained HTML preview of the invoice.
+ */
+const previewInvoice = async (req, res, next) => {
+  try {
+    const payment = await Payment.findById(req.params.id)
+      .populate('clientId', 'name email address gstNumber')
+      .populate('caseId', 'caseNumber');
+    if (!payment) return next(new AppError('Payment not found', 404));
+
+    const { generateInvoiceHtmlWithSettings } = require('../utils/invoiceHtml');
+    const html = await generateInvoiceHtmlWithSettings(payment, payment.clientId, payment.caseId);
+    res.setHeader('Content-Type', 'text/html');
+    res.send(html);
+  } catch (err) {
+    logger.error('previewInvoice:', err);
+    next(err);
+  }
+};
+
 module.exports = {
   listPayments,
   listByCase,
@@ -372,5 +448,7 @@ module.exports = {
   razorpayWebhook,
   confirmPayment,
   waivePayment,
-  listOverdue
+  listOverdue,
+  getBillingSummary,
+  previewInvoice
 };

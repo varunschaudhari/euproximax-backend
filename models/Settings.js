@@ -28,6 +28,9 @@ const settingsSchema = new mongoose.Schema(
     secondaryColor: { type: String, default: '#2d5a8c' },
     accentColor: { type: String, default: '#3b82f6' },
 
+    // Invoice Settings
+    invoicePrefix: { type: String, default: 'INV' },
+
     // Timestamps
     createdAt: { type: Date, default: Date.now },
     updatedAt: { type: Date, default: Date.now }

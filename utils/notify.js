@@ -10,6 +10,7 @@
  * All helpers are best-effort and never throw to their callers — a failed
  * notification must not break a case transition or a payment.
  */
+const path = require('path')
 const Notification = require('../models/Notification');
 const Client = require('../models/Client');
 const User = require('../models/User');
@@ -73,6 +74,7 @@ const wrapEmail = (subject, bodyHtml) => `
 
 /**
  * Dispatch one notification across the requested channels, recording each.
+ * @param {Array} [attachments=[]] - Optional nodemailer attachments for email channel
  * @returns {Promise<Array>} created Notification docs
  */
 const dispatch = async ({
@@ -84,7 +86,8 @@ const dispatch = async ({
   channels = ['email', 'in_app'],
   trigger,
   subject,
-  body
+  body,
+  attachments = []
 }) => {
   const results = [];
   for (const channel of channels) {
@@ -97,7 +100,7 @@ const dispatch = async ({
           status = 'failed';
           errorMessage = 'No recipient email';
         } else {
-          await sendMail({ to, subject, html: wrapEmail(subject, body), text: body });
+          await sendMail({ to, subject, html: wrapEmail(subject, body), text: body, attachments });
           status = 'sent';
           sentAt = new Date();
         }
@@ -201,6 +204,12 @@ const notifyPaymentEvent = async (payment, kind) => {
       body = `Hi ${client.name || 'there'},<br/><br/>We've received your payment of <b>${amount}</b> for <b>${label}</b> on case <b>${caseNumber}</b>. Thank you!`;
     }
 
+    const attachments = [];
+    if (kind === 'invoice' && payment.invoiceUrl) {
+      const absolutePath = path.join(__dirname, '..', payment.invoiceUrl);
+      attachments.push({ filename: `${payment.invoiceNumber}.pdf`, path: absolutePath });
+    }
+
     await dispatch({
       caseId: payment.caseId,
       recipientType: 'client',
@@ -209,7 +218,8 @@ const notifyPaymentEvent = async (payment, kind) => {
       channels: ['email', 'whatsapp'],
       trigger: kind === 'invoice' ? 'payment_invoice' : 'payment_received',
       subject,
-      body
+      body,
+      attachments
     });
   } catch (err) {
     logger.error('notifyPaymentEvent failed', { error: err.message });

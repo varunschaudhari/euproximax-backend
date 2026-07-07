@@ -31,6 +31,21 @@ const PaymentSchema = new Schema(
     },
 
     milestoneLabel: { type: String }, // human-readable e.g. "Drafting Fee"
+
+    // Multi-line item support (optional — if present, overrides single amount)
+    lineItems: [{
+      description: { type: String, required: true, trim: true },
+      quantity:    { type: Number, default: 1 },
+      unitPrice:   { type: Number, default: 0 },
+      amount:      { type: Number, default: 0 },
+      hsnCode:     { type: String, trim: true }  // per-line HSN/SAC
+    }],
+
+    // GST compliance fields
+    sacCode:       { type: String, trim: true },      // Service Accounting Code (e.g. 998213 for patent services)
+    placeOfSupply: { type: String, trim: true },      // State name/code for GST
+    reverseCharge: { type: Boolean, default: false }, // Reverse charge applicable?
+
     amount: { type: Number, required: true },
     currency: { type: String, default: 'INR' },
     gstPercent: { type: Number, default: 18 },

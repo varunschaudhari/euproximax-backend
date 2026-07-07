@@ -25,6 +25,8 @@ const documentRoutes = require('./document');
 const crmDashboardRoutes = require('./crmDashboard');
 const quoteRoutes = require('./quote');
 const officeActionRoutes = require('./officeAction');
+const renewalRoutes = require('./renewal');
+const commTemplateRoutes = require('./commTemplate');
 const settingsRoutes = require('./settings');
 
 // JWT secrets configuration (not used directly, but kept for reference)
@@ -126,6 +128,8 @@ const routes = (app) => {
     app.use('/api/v1/crm-dashboard', crmDashboardRoutes);
     app.use('/api/v1/quotes', quoteRoutes);
     app.use('/api/v1/office-actions', officeActionRoutes);
+    app.use('/api/v1/renewals', renewalRoutes);
+    app.use('/api/v1/comm-templates', commTemplateRoutes);
 
     logger.debug('App routes setup complete.');
 };
