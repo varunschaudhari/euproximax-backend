@@ -63,7 +63,7 @@ const generateInvoiceNumber = async () => {
 
 /**
  * GET /api/v1/payments — admin list all payments with optional filters
- * Query: page, limit, status, caseId, clientId
+ * Query: page, limit, status, caseId, clientId, q (invoice number / milestone search)
  */
 const listPayments = async (req, res, next) => {
   try {
@@ -76,6 +76,10 @@ const listPayments = async (req, res, next) => {
     if (req.query.status) filter.status = req.query.status;
     if (req.query.caseId) filter.caseId = req.query.caseId;
     if (req.query.clientId) filter.clientId = req.query.clientId;
+    if (req.query.q) {
+      const rx = new RegExp(String(req.query.q).trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+      filter.$or = [{ invoiceNumber: rx }, { milestoneLabel: rx }];
+    }
 
     const [payments, total] = await Promise.all([
       Payment.find(filter)

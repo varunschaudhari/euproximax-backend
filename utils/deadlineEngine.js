@@ -4,9 +4,10 @@
  * Reminders are delivered as in-app Notification records for now (email/WhatsApp
  * will plug in once the notification module is wired, spec §11/§14). The sweep is
  * idempotent — reminders are de-duplicated per escalation point, so it is safe to
- * run multiple times a day. Scheduling is dependency-free (setInterval), so no
- * node-cron/Bull install is required.
+ * run multiple times a day. Scheduled via node-cron at fixed clock times so
+ * reminder timing is consistent regardless of when the process last restarted.
  */
+const cron = require('node-cron');
 const Deadline = require('../models/Deadline');
 const logger = require('../utils/logger');
 const { notifyDeadline } = require('./notify');
@@ -77,25 +78,39 @@ const runDeadlineSweep = async () => {
 };
 
 let schedulerHandle = null;
+let lastSweepAt = null;
+let lastSweepError = null;
 
 /**
- * Start the daily scheduler. Runs once shortly after boot, then every 6 hours.
- * The sweep is idempotent so repeated same-day runs cause no duplicate reminders.
+ * Run every sweep in sequence. The sweeps are idempotent so repeated same-day
+ * runs cause no duplicate reminders.
  */
 const runAllSweeps = async () => {
-  await runDeadlineSweep().catch((err) => logger.error('Deadline sweep error', { error: err.message }));
-  await runPaymentOverdueSweep().catch((err) => logger.error('Payment sweep error', { error: err.message }));
-  await runClientNudgeSweep().catch((err) => logger.error('Client nudge sweep error', { error: err.message }));
+  lastSweepError = null;
+  await runDeadlineSweep().catch((err) => { lastSweepError = err.message; logger.error('Deadline sweep error', { error: err.message }); });
+  await runPaymentOverdueSweep().catch((err) => { lastSweepError = err.message; logger.error('Payment sweep error', { error: err.message }); });
+  await runClientNudgeSweep().catch((err) => { lastSweepError = err.message; logger.error('Client nudge sweep error', { error: err.message }); });
+  lastSweepAt = new Date();
 };
 
+/**
+ * Start the scheduler: one catch-up run shortly after boot, then at fixed
+ * clock times (00:15/06:15/12:15/18:15 server time) via node-cron.
+ */
 const startDeadlineScheduler = () => {
   if (schedulerHandle) return;
-  // Initial run a few seconds after boot.
+  // Catch-up run a few seconds after boot (covers downtime across a sweep slot).
   setTimeout(() => { runAllSweeps(); }, 10 * 1000);
-  // Recurring safety net (idempotent, so multiple same-day runs are safe).
-  schedulerHandle = setInterval(() => { runAllSweeps(); }, 6 * 60 * 60 * 1000);
-  logger.info('CRM scheduler started (deadline + payment sweeps every 6h)');
+  schedulerHandle = cron.schedule('15 0,6,12,18 * * *', () => { runAllSweeps(); });
+  logger.info('CRM scheduler started (deadline + payment + nudge sweeps at 00:15/06:15/12:15/18:15)');
 };
+
+/** Heartbeat for /health — when the sweeps last ran and whether they errored. */
+const getSchedulerStatus = () => ({
+  running: Boolean(schedulerHandle),
+  lastSweepAt,
+  lastSweepError
+});
 
 /* ----------------- Auto-created statutory deadlines ----------------- */
 
@@ -195,6 +210,7 @@ module.exports = {
   daysUntil,
   runDeadlineSweep,
   startDeadlineScheduler,
+  getSchedulerStatus,
   createFilingDeadlines,
   createFerResponseDeadline,
   createRenewalSchedule

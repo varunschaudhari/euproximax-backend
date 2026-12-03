@@ -83,12 +83,6 @@ exports.createOfficeAction = async (req, res) => {
     officeAction.deadlineId = caseDeadline._id
     await officeAction.save()
 
-    // Auto-update case status if needed
-    if (caseDoc.status === 'EXAMINATION_IN_PROGRESS' && type === 'final_rejection') {
-      caseDoc.status = 'FINAL_REJECTION_RECEIVED'
-      await caseDoc.save()
-    }
-
     logger.info(`Office action created: ${officeAction._id} for case ${caseId}`)
 
     res.status(201).json({

@@ -6,6 +6,7 @@
 const express = require('express')
 const mongoose = require('mongoose')
 const logger = require('../utils/logger')
+const { getSchedulerStatus } = require('../utils/deadlineEngine')
 
 const router = express.Router()
 
@@ -122,6 +123,7 @@ router.get('/detailed', async (req, res) => {
           3: 'disconnecting',
         },
       },
+      scheduler: getSchedulerStatus(),
     },
   }
 

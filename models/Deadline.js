@@ -10,7 +10,7 @@ const DeadlineSchema = new Schema(
     caseId: { type: Schema.Types.ObjectId, ref: 'Case', required: true },
     type: {
       type: String,
-      enum: ['rfe_filing', 'fer_response', 'hearing', 'renewal', 'payment_due', 'custom']
+      enum: ['rfe_filing', 'fer_response', 'office_action_response', 'hearing', 'renewal', 'payment_due', 'custom']
     },
     label: { type: String, required: true },
 
